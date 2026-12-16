@@ -25,9 +25,17 @@ jobs:
         with:
           node-version: "24"
           package-manager-cache: false
-      - name: Install Pillow
+      - name: Install fontTools
         run: |
-          python -m pip install --disable-pip-version-check --no-cache-dir --only-binary=:all: Pillow==13.0.0
+          python -m pip install --disable-pip-version-check --no-cache-dir --only-binary=:all: fonttools==4.69.1
+      - name: Fetch the font for Chinese text in repository descriptions
+        run: |
+          font="$RUNNER_TEMP/NotoSerifSC.ttf"
+          curl --fail --silent --show-error --max-time 60 --max-filesize 40000000 --retry 2 \
+            'https://raw.githubusercontent.com/google/fonts/2e61f4355afd22b801791b0df176065082423b87/ofl/notoserifsc/NotoSerifSC%5Bwght%5D.ttf' \
+            --output "$font"
+          printf '%s  %s\n' '050080d9255a86808f2945bffac582b31ef32bc36411ce29563b4961670c66f9' "$font" \
+            | sha256sum --check
       - name: Fetch the Pac-Man Contribution Graph renderer
         run: |
           renderer="$RUNNER_TEMP/profile-arcade.mjs"
@@ -36,12 +44,15 @@ jobs:
             --output "$renderer"
           printf '%s  %s\n' 'd7cbb83853ea4ffd73adb862fcfd5f62370beb8592f8dfb3abf750c38b0ff004' "$renderer" \
             | sha256sum --check
-      - name: Refresh the contribution calendar and Minesweeper
-        run: python scripts/refresh_profile_activity.py --arcade-module "$RUNNER_TEMP/profile-arcade.mjs"
+      - name: Refresh the pinned projects, contribution garden and Minesweeper
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          python scripts/refresh_profile_activity.py \
+            --cjk-font "$RUNNER_TEMP/NotoSerifSC.ttf" --arcade-module "$RUNNER_TEMP/profile-arcade.mjs"
       - name: Publish changes
         run: |
-          git add -- assets/contributions-light.png assets/contributions-dark.png \
-            assets/minesweeper-light.svg assets/minesweeper-dark.svg
+          git add -A -- README.md assets
           if git diff --cached --quiet; then
             echo "Profile activity is current."
             exit 0

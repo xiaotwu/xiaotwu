@@ -1,34 +1,31 @@
-"""Render the public GitHub contribution calendar and Minesweeper animation."""
+"""Refresh the pinned projects, contribution garden and Minesweeper from public GitHub data."""
 
 import argparse
 import json
 import os
+import re
 import subprocess
 from datetime import date, datetime, timedelta, timezone
+from html import escape
 from html.parser import HTMLParser
-from io import BytesIO
+from itertools import cycle
 from pathlib import Path
 from urllib.request import Request, urlopen
-from xml.etree import ElementTree
 
-from PIL import Image, ImageDraw, ImageFont
+import rhine_lab
 
 ACCOUNT = "xiaotwu"
 ROOT = Path(__file__).resolve().parents[1]
-THEMES = {
-    "light": (
-        "#f1f8f4", "#405951",
-        ("#dcebe4", "#acddcb", "#72bba3", "#388a73", "#165848"),
-    ),
-    "dark": (
-        "#1a2522", "#a8bdb4",
-        ("#2d4038", "#26594d", "#357f6c", "#53ac92", "#82dbc1"),
-    ),
-}
+README = ROOT / "README.md"
+PLANTS = (20, "bell"), (27, "leaf"), (48, "berry"), (34, "rose"), (41, "daisy")
+MARKERS = "<!-- projects:start -->", "<!-- projects:end -->"
 
 
 def download(url, accept):
     headers = {"User-Agent": "xiaotwu-profile-activity", "Accept": accept}
+    token = os.environ.get("GITHUB_TOKEN")
+    if token and url.startswith("https://api.github.com/"):
+        headers["Authorization"] = f"Bearer {token}"
     with urlopen(Request(url, headers=headers), timeout=25) as response:
         body = response.read(2_000_001)
     if len(body) > 2_000_000:
@@ -69,58 +66,54 @@ def public_calendar(today):
     return {day: parser.levels[day] for day in days}
 
 
-def render_calendar(days, theme):
-    background, foreground, colors = theme
-    scale = 2
-    cell, step = 11, 14
-    left, top = 46, 32
-    first_day = min(days)
-    sunday = first_day - timedelta(days=(first_day.weekday() + 1) % 7)
-    last_column = (max(days) - sunday).days // 7
-    width = left + last_column * step + cell + 17
-    legend_y = top + 6 * step + cell + 21
-    height = legend_y + 18
-    image = Image.new("RGBA", (width * scale, height * scale))
-    draw = ImageDraw.Draw(image)
-    font = ImageFont.load_default(size=11 * scale)
-    draw.rounded_rectangle(
-        (0, 0, width * scale - 1, height * scale - 1),
-        radius=6 * scale, fill=background,
-    )
+class PinnedRepositories(HTMLParser):
+    """Read the pinned repositories, in order, from the public profile page."""
 
-    def label(x, y, text):
-        draw.text((x * scale, y * scale), text, anchor="lm", fill=foreground, font=font)
+    def __init__(self):
+        super().__init__()
+        self.names = []
 
-    def square(x, y, color):
-        draw.rounded_rectangle(
-            (x * scale, y * scale, (x + cell) * scale - 1, (y + cell) * scale - 1),
-            radius=2 * scale, fill=color,
-        )
-
-    next_month_x = left
-    for day, level in days.items():
-        column, row = divmod((day - sunday).days, 7)
-        x = left + column * step
-        square(x, top + row * step, colors[level])
-        if (day == first_day or day.day == 1) and next_month_x <= x <= width - 30:
-            label(x, 17, day.strftime("%b"))
-            next_month_x = x + 34
-
-    for row, day in ((1, "Mon"), (3, "Wed"), (5, "Fri")):
-        label(15, top + row * step + cell / 2, day)
-    label(15, legend_y, "Past year")
-    legend_x = width - 115
-    label(legend_x - 28, legend_y, "Less")
-    for level, color in enumerate(colors):
-        square(legend_x + level * step, legend_y - cell / 2, color)
-    label(legend_x + 5 * step, legend_y, "More")
-
-    result = BytesIO()
-    image.save(result, format="PNG", optimize=True)
-    return result.getvalue()
+    def handle_starttag(self, tag, attributes):
+        attributes = dict(attributes)
+        if tag == "a" and '"PINNED_REPO"' in (attributes.get("data-hydro-click") or ""):
+            name = attributes.get("href", "").strip("/")
+            if re.fullmatch(r"[\w.-]+/[\w.-]+", name) and name not in self.names:
+                self.names.append(name)
 
 
-def render_minesweeper(days, arcade_module):
+def api(path):
+    return json.loads(download(f"https://api.github.com/{path}", "application/vnd.github+json"))
+
+
+def public_projects():
+    """Return the pinned repositories, or the latest active ones when nothing is pinned."""
+    parser = PinnedRepositories()
+    parser.feed(download(f"https://github.com/{ACCOUNT}", "text/html").decode())
+    parser.close()
+    if parser.names:
+        return [api(f"repos/{name}") for name in parser.names]
+    print("No pinned repositories found; using the most recently updated ones.")
+    recent = api(f"users/{ACCOUNT}/repos?sort=pushed&per_page=100")
+    return [
+        project for project in recent
+        if not project["fork"] and not project["archived"] and project["name"] != ACCOUNT
+    ][:6]
+
+
+def project_links(projects):
+    """List the cards as linked images, two to a row on desktop."""
+    lines = ['<p align="center">']
+    for number, project in enumerate(projects, 1):
+        lines += [
+            f'  <a href="{escape(project["html_url"])}"><picture>'
+            f'<source media="(prefers-color-scheme: dark)" srcset="./assets/project-{number}-dark.svg">'
+            f'<img src="./assets/project-{number}-light.svg" width="416" alt="{escape(project["name"])}">'
+            "</picture></a>"
+        ]
+    return "\n".join([*lines, "</p>"])
+
+
+def play_minesweeper(days, arcade_module):
     renderer = ROOT / "scripts" / "render_minesweeper.mjs"
     arcade_module = arcade_module.resolve()
     result = subprocess.run(
@@ -132,34 +125,53 @@ def render_minesweeper(days, arcade_module):
         text=True, stdout=subprocess.PIPE, check=True, timeout=45,
         env={"PATH": os.environ["PATH"], "TZ": "UTC"},
     )
-    rendered = json.loads(result.stdout)
-    svg_ns = "{http://www.w3.org/2000/svg}"
-    for theme in THEMES:
-        image = rendered[theme]
-        if len(image.encode("utf-8")) > 2_000_000:
-            raise ValueError(f"Minesweeper {theme} SVG is too large.")
-        svg = ElementTree.fromstring(image)
-        if svg.tag != f"{svg_ns}svg" or svg.find(f".//{svg_ns}animateTransform") is None:
-            raise ValueError(f"Minesweeper {theme} SVG is missing its animation.")
-    return rendered
+    image = json.loads(result.stdout)["dark"]
+    if len(image.encode("utf-8")) > 2_000_000:
+        raise ValueError("The Minesweeper SVG is too large.")
+    if "<animateTransform" not in image:
+        raise ValueError("The Minesweeper SVG is missing its animation.")
+    return image
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--arcade-module", type=Path, help="Path to the pinned arcade renderer.")
+    parser.add_argument("--cjk-font", type=Path, required=True, help="Path to the pinned Noto Serif SC font.")
+    parser.add_argument("--arcade-module", type=Path, required=True, help="Path to the pinned arcade renderer.")
+    parser.add_argument("--static", action="store_true", help="Also redraw the hero and skills (needs Pillow).")
     args = parser.parse_args()
 
+    # Prepare everything before replacing the existing files.
     days = public_calendar(datetime.now(timezone.utc).date())
-    # Prepare all snapshots before replacing the existing image assets.
-    charts = {theme: render_calendar(days, palette) for theme, palette in THEMES.items()}
-    arcade = render_minesweeper(days, args.arcade_module) if args.arcade_module else {}
-    for theme, image in charts.items():
-        (ROOT / "assets" / f"contributions-{theme}.png").write_bytes(image)
-    for theme, image in arcade.items():
-        (ROOT / "assets" / f"minesweeper-{theme}.svg").write_text(image + "\n", encoding="utf-8")
-    print(f"Refreshed {len(days)} contribution days.")
-    if arcade:
-        print(f"Rendered {len(arcade)} Minesweeper themes.")
+    game = play_minesweeper(days, args.arcade_module)
+    projects = public_projects()
+    readme = README.read_text(encoding="utf-8")
+    start, end = MARKERS
+    before, rest = readme.split(start)
+    after = rest.split(end)[1]
+    readme = f"{before}{start}\n{project_links(projects)}\n{end}{after}"
+
+    # Pet projects show a companion; the others take the next plant in turn.
+    supply = cycle(PLANTS)
+    plants = [None if project["name"].endswith("-pets") else next(supply) for project in projects]
+
+    images = {}
+    for name, theme in rhine_lab.THEMES.items():
+        for number, (project, plant) in enumerate(zip(projects, plants), 1):
+            images[f"project-{number}-{name}"] = rhine_lab.project_card(project, plant, theme, args.cjk_font)
+        for layout, narrow in (("wide", False), ("narrow", True)):
+            images[f"garden-{layout}-{name}"] = rhine_lab.garden(days, theme, narrow)
+            images[f"sweep-{layout}-{name}"] = rhine_lab.sweep(game, theme, narrow)
+            if args.static:
+                images[f"hero-{layout}-{name}"] = rhine_lab.hero(theme, narrow)
+                images[f"skills-{layout}-{name}"] = rhine_lab.skills(theme, narrow)
+
+    for old in rhine_lab.ASSETS.glob("project-*.svg"):
+        if old.stem not in images:
+            old.unlink()
+    for name, image in images.items():
+        (rhine_lab.ASSETS / f"{name}.svg").write_text(image, encoding="utf-8")
+    README.write_text(readme, encoding="utf-8")
+    print(f"Refreshed {len(images)} images for {len(projects)} projects.")
 
 
 if __name__ == "__main__":
