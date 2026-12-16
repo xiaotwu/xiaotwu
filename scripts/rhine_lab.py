@@ -241,12 +241,12 @@ def hero(theme, narrow):
         body += text.draw(424 - text.width(place, 20), 388, place, 20, theme["body"])
     else:
         width, height = 900, 516
-        body = f'<path d="M0 0H900V516H0Z" fill="{theme["hero"]}"/>'
+        body = panel(width, height, theme, "hero")
         body += f'<image x="200" y="12" width="688" height="491.5" href="{painting(1376, 983)}"/>'
         for y, line in ((34, "Santa Clara,"), (60, "California")):
-            body += text.draw(18, y, line, 22, theme["body"])
+            body += text.draw(24, y, line, 22, theme["body"])
         name = thin.draw(0, 0, "Tony", thin.fit("Tony", 172, 400), theme["ink"])
-        body += f'<g transform="translate(139 502) rotate(-90)">{name}</g>'
+        body += f'<g transform="translate(144 502) rotate(-90)">{name}</g>'
     return document(width, height, label, body)
 
 
@@ -269,35 +269,47 @@ def skills(theme, narrow):
     return document(width, height, "Skills: " + ", ".join(entry["name"] for entry in entries), body)
 
 
-def project_card(project, plant, theme, fallback):
+def project_card(project, plant, theme, fallback, narrow, side):
     """Draw one repository with its name, description and language unchanged.
 
     The plant is a (seed, kind) pair, or None to show the animated companion instead.
+    A card on the "left" or "right" takes half a row and carries half of the gap, so two
+    cards are exactly as wide as the other panels. Any other card fills the row.
     """
     name = project["name"]
     description = project["description"] or ""
     language = project["language"] or ""
     title, text = Type(500, fallback), Type(450, fallback)
-    width, height = 416, 206
-    column = 264
-    body = panel(width, height, theme) + hexagon(width - 70, height / 2, 50, theme)
+    half = side in ("left", "right")
+    full, gap = (440, 6) if narrow else (900, 8)
+    width = full / 2 - gap if half else full
+    if narrow and half:  # The specimen moves above the text.
+        height, hex_x, hex_y = 350, width / 2, 68
+        left, title_y, column, limit, language_y = 16, 150, width - 32, 7, height - 20
+    else:
+        height = 206 if half or narrow else 170
+        hex_x, hex_y = width - 74, height / 2
+        left, title_y, column, limit, language_y = 24, 46, min(width - 172, 600), 5, height - 20
+    body = panel(width, height, theme) + hexagon(hex_x, hex_y, 50, theme)
     if plant is None:
         strip = data_uri((ASSETS / "priestess-idle.webp").read_bytes())
         body += (
-            f'<svg x="{width - 109}" y="61" width="78" height="84" viewBox="0 0 192 208">'
+            f'<svg x="{hex_x - 39}" y="{hex_y - 42}" width="78" height="84" viewBox="0 0 192 208">'
             f'<image class="idle" width="1152" height="208" href="{strip}"/></svg>'
         )
     else:
         body += (
-            f'<g transform="translate({width - 70} 138)"><g class="sway">'
+            f'<g transform="translate({hex_x} {hex_y + 35})"><g class="sway">'
             f'{sprig(66, *plant)}</g></g>'
         )
-    body += title.draw(24, 46, name, title.fit(name, 27, column), theme["ink"])
-    for i, line in enumerate(text.wrap(description, 16, column, 5)):
-        body += text.draw(24, 74 + i * 20.5, line, 16, theme["body"])
-    body += text.draw(24, 186, language, 16, theme["muted"])
+    body += title.draw(left, title_y, name, title.fit(name, 27, column), theme["ink"])
+    for i, line in enumerate(text.wrap(description, 16, column, limit)):
+        body += text.draw(left, title_y + 28 + i * 20.5, line, 16, theme["body"])
+    body += text.draw(left, language_y, language, 16, theme["muted"])
+    if half:
+        body = f'<g transform="translate({gap if side == "right" else 0} 0)">{body}</g>'
     label = ". ".join(part.rstrip(".") for part in (name, description, language) if part)
-    return document(width, height, label, body, SWAY)
+    return document(full // 2 if half else full, height, label, body, SWAY)
 
 
 def garden(days, theme, narrow):
@@ -310,7 +322,7 @@ def garden(days, theme, narrow):
     if narrow:
         width, height, left, step, row_step, half, top, size = 440, 436, 25, 15, 20, 27, 96, 17
     else:
-        width, height, left, step, row_step, half, top, size = 900, 250, 34, 16, 22, 99, 98, 15
+        width, height, left, step, row_step, half, top, size = 900, 258, 34, 16, 22, 99, 98, 15
     body = panel(width, height, theme) + title.draw(24, 42, "Past year", 24, theme["ink"])
     body += text.draw(24 + title.width("Past year", 24) + 14, 42, count, size, theme["muted"])
     last_label = -3

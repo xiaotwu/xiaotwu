@@ -19,10 +19,7 @@
 </p>
 
 <!-- projects:start -->
-<p align="center">
-  <a href="https://github.com/xiaotwu/Nasti"><picture><source media="(prefers-color-scheme: dark)" srcset="./assets/project-1-dark.svg"><img src="./assets/project-1-light.svg" width="416" alt="Nasti"></picture></a>
-  <a href="https://github.com/xiaotwu/Shiori"><picture><source media="(prefers-color-scheme: dark)" srcset="./assets/project-2-dark.svg"><img src="./assets/project-2-light.svg" width="416" alt="Shiori"></picture></a>
-</p>
+<p align="center"><a href="https://github.com/xiaotwu/Nasti"><picture><source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="./assets/project-1-narrow-dark.svg"><source media="(max-width: 600px)" srcset="./assets/project-1-narrow-light.svg"><source media="(prefers-color-scheme: dark)" srcset="./assets/project-1-wide-dark.svg"><img src="./assets/project-1-wide-light.svg" width="50%" alt="Nasti"></picture></a><a href="https://github.com/xiaotwu/Shiori"><picture><source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="./assets/project-2-narrow-dark.svg"><source media="(max-width: 600px)" srcset="./assets/project-2-narrow-light.svg"><source media="(prefers-color-scheme: dark)" srcset="./assets/project-2-wide-dark.svg"><img src="./assets/project-2-wide-light.svg" width="50%" alt="Shiori"></picture></a></p>
 <!-- projects:end -->
 
 <p align="center">

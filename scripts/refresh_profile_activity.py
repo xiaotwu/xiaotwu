@@ -100,17 +100,32 @@ def public_projects():
     ][:6]
 
 
+def card_sides(count):
+    """Pair the cards into rows; a last card without a partner fills its row."""
+    return [
+        "full" if number == count - 1 and count % 2 else ("left", "right")[number % 2]
+        for number in range(count)
+    ]
+
+
 def project_links(projects):
-    """List the cards as linked images, two to a row on desktop."""
-    lines = ['<p align="center">']
-    for number, project in enumerate(projects, 1):
-        lines += [
-            f'  <a href="{escape(project["html_url"])}"><picture>'
-            f'<source media="(prefers-color-scheme: dark)" srcset="./assets/project-{number}-dark.svg">'
-            f'<img src="./assets/project-{number}-light.svg" width="416" alt="{escape(project["name"])}">'
+    """Link each card. Paired cards touch in the markup, so a row is exactly full width."""
+    rows = []
+    for number, (project, side) in enumerate(zip(projects, card_sides(len(projects))), 1):
+        card = f"./assets/project-{number}"
+        link = (
+            f'<a href="{escape(project["html_url"])}"><picture>'
+            f'<source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="{card}-narrow-dark.svg">'
+            f'<source media="(max-width: 600px)" srcset="{card}-narrow-light.svg">'
+            f'<source media="(prefers-color-scheme: dark)" srcset="{card}-wide-dark.svg">'
+            f'<img src="{card}-wide-light.svg" width="{100 if side == "full" else 50}%" alt="{escape(project["name"])}">'
             "</picture></a>"
-        ]
-    return "\n".join([*lines, "</p>"])
+        )
+        if side == "right":
+            rows[-1] += link
+        else:
+            rows.append(link)
+    return "\n\n".join(f'<p align="center">{row}</p>' for row in rows)
 
 
 def play_minesweeper(days, arcade_module):
@@ -156,9 +171,10 @@ def main():
 
     images = {}
     for name, theme in rhine_lab.THEMES.items():
-        for number, (project, plant) in enumerate(zip(projects, plants), 1):
-            images[f"project-{number}-{name}"] = rhine_lab.project_card(project, plant, theme, args.cjk_font)
         for layout, narrow in (("wide", False), ("narrow", True)):
+            for number, (project, plant, side) in enumerate(zip(projects, plants, card_sides(len(projects))), 1):
+                images[f"project-{number}-{layout}-{name}"] = rhine_lab.project_card(
+                    project, plant, theme, args.cjk_font, narrow, side)
             images[f"garden-{layout}-{name}"] = rhine_lab.garden(days, theme, narrow)
             images[f"sweep-{layout}-{name}"] = rhine_lab.sweep(game, theme, narrow)
             if args.static:
